@@ -1,0 +1,100 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Rent Manager</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#17494d">
+<style>
+:root{--bg:#eef2f1;--c:#fff;--t:#142325;--m:#5d6f71;--l:#d5dedd;--a:#17494d}
+.dark{--bg:#0f191b;--c:#182629;--t:#e8f0ef;--m:#9bb0b1;--l:#2d4144;--a:#4fa9a5;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 90px}
+main{max-width:640px;margin:auto;padding:12px}h1{font-size:24px;margin:6px 0 12px}
+.card{display:block;background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px;margin:10px 0;color:inherit;text-decoration:none}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid .card{margin:0}
+.m{color:var(--m);font-size:14px}b.big{display:block;font-size:21px}
+button,.btn,input,select,textarea{font:inherit;min-height:48px;border-radius:10px;border:1px solid var(--l);padding:10px 12px;background:var(--c);color:var(--t)}
+input,select,textarea{width:100%}label{display:block;margin:10px 0;font-size:14px;color:var(--m)}
+button,.btn{cursor:pointer;text-decoration:none;display:inline-block;text-align:center}.p{background:var(--a);border-color:var(--a);color:#fff;width:100%;margin-top:8px}
+.s{font-weight:700;font-size:13px;border-radius:20px;padding:2px 10px;background:#64748b;color:#fff}.Paid{background:#15803d}.Pending{background:#b45309}.Overdue{background:#b91c1c}.Partially{background:#1d4ed8}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--c);border-top:1px solid var(--l);padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;text-align:center;padding:10px 0;color:var(--m);text-decoration:none;font-size:12px}nav a.on{color:var(--a);font-weight:700}nav svg{display:block;margin:auto;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2}
+.bar{height:10px;background:var(--a);border-radius:5px}
+@media print{body{background:#fff;color:#000;padding:0;--c:#fff;--t:#000;--m:#444;--l:#999}nav,.np{display:none!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body><main id="v"></main><nav id="n"></nav>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),num=x=>Math.max(0,+x||0),
+inr=x=>'₹'+(+x||0).toLocaleString('en-IN',{maximumFractionDigits:2}),
+today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),
+mname=m=>new Date(m+'-15').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+let S,db,M=today().slice(0,7),Q='',F='All';
+const fresh=()=>({settings:{owner:'',property:'',address:'',phone:'',email:'',rate:8,water:0,maint:0,due:5},flats:[1,2,3,4,5,6,7,8,9].map(i=>({id:i,number:'Flat '+i,tenant:'',phone:'',email:'',rent:0,deposit:0,due:5,start:'',end:'',occupied:'Vacant',notes:''})),bills:[]});
+const req=r=>new Promise((y,n)=>{r.onsuccess=()=>y(r.result);r.onerror=()=>n(r.error)});
+const save=()=>new Promise((y,n)=>{const t=db.transaction('k','readwrite');t.objectStore('k').put(S,'s');t.oncomplete=y;t.onerror=t.onabort=()=>{alert('Could not save. Check phone storage.');n()}});
+const total=b=>Math.max(0,b.rent+b.elec+b.water+b.maint+b.parking+b.other-b.discount),
+paid=b=>b.advance+b.payments.reduce((s,p)=>s+p.amount,0),due=b=>Math.max(0,Math.round((total(b)-paid(b))*100)/100),
+status=b=>!due(b)?'Paid':b.dueDate<today()?'Overdue':paid(b)?'Partially Paid':'Pending',
+chip=s=>`<span class="s ${s.split(' ')[0]}">${s}</span>`,
+bill=(f,m=M)=>S.bills.find(b=>b.flat==f&&b.month==m),
+line=(a,b)=>`<div class="row"><span>${a}</span><span>${b}</span></div>`,
+field=(label,name,val,type='text')=>`<label>${label}<input name="${name}" type="${type}" value="${esc(val)}" ${type=='number'?'min="0" step="any" inputmode="decimal"':''}></label>`,
+select=(label,name,val,opts)=>`<label>${label}<select name="${name}">${opts.map(o=>`<option ${o==val?'selected':''}>${o}</option>`).join('')}</select></label>`,
+month=()=>`<label class="np">Month<input type="month" id="month" value="${M}"></label>`;
+
+function cards(){
+ const list=S.flats.filter(f=>{const b=bill(f.id),t=(f.number+' '+f.tenant+' '+f.phone+' '+(b?b.tenant+' '+b.phone:'')).toLowerCase();
+  return t.includes(Q.toLowerCase())&&(F=='All'||(F=='Vacant'?f.occupied=='Vacant':b&&status(b)==F))});
+ return list.map(f=>{const b=bill(f.id);return `<div class="card"><div class="row"><b>${esc(f.number)}</b>${chip(b?status(b):f.occupied=='Vacant'?'Vacant':'No bill')}</div>
+ <div class="row"><span>${esc(b?b.tenant:f.tenant)||'No tenant'}</span><b>${inr(b?total(b):f.rent)}</b></div>
+ <a class="btn" href="#${b?'bill':'edit'}/${f.id}/${M}">${b?'View Bill':'Create bill'}</a> <a class="btn" href="#flat/${f.id}">Details</a></div>`}).join('')||'<p>No matching flats.</p>';
+}
+function stats(){
+ const b=S.bills.filter(x=>x.month==M),sum=f=>b.reduce((s,x)=>s+f(x),0),occ=S.flats.filter(f=>f.occupied=='Occupied').length;
+ const tile=(a,v)=>`<div class="card"><span class="m">${a}</span><b class="big">${v}</b></div>`;
+ return `<div class="grid">${tile('Total flats',S.flats.length)}${tile('Occupied / Vacant',occ+' / '+(S.flats.length-occ))}${tile('Expected rent',inr(sum(x=>x.rent)))}${tile('Collected (all charges)',inr(sum(x=>Math.min(paid(x),total(x)))))}${tile('Pending',inr(sum(due)))}${tile('Overdue',inr(sum(x=>status(x)=='Overdue'?due(x):0)))}</div>`;
+}
+const pages={
+home:()=>`<h1>${esc(S.settings.property)||'My flats'}</h1>${month()}${stats()}<label>Search name, flat or phone<input id="q" value="${esc(Q)}"></label><label>Filter<select id="f">${['All','Paid','Pending','Partially Paid','Overdue','Vacant'].map(o=>`<option ${o==F?'selected':''}>${o}</option>`).join('')}</select></label><div id="cards">${cards()}</div>`,
+flats:()=>'<h1>Flats</h1>'+S.flats.map(f=>`<a class="card" href="#flat/${f.id}"><div class="row"><b>${esc(f.number)}</b>${chip(f.occupied)}</div>${esc(f.tenant)||'No tenant'}<div class="m">${inr(f.rent)} per month</div></a>`).join(''),
+flat(id){const f=S.flats[id-1];return `<h1>Edit ${esc(f.number)}</h1><form data-f="flat" data-id="${id}">${field('Flat number','number',f.number)}${select('Occupancy','occupied',f.occupied,['Vacant','Occupied'])}${field('Tenant name','tenant',f.tenant)}${field('Phone','phone',f.phone,'tel')}${field('Email','email',f.email,'email')}${field('Monthly rent','rent',f.rent,'number')}${field('Security deposit','deposit',f.deposit,'number')}${field('Rent due day (1–28)','due',f.due,'number')}${field('Lease start','start',f.start,'date')}${field('Lease end','end',f.end,'date')}<label>Notes<textarea name="notes">${esc(f.notes)}</textarea></label><button class="p">Save flat</button></form>`},
+bills:()=>'<h1>Bills</h1>'+month()+S.flats.map(f=>{const b=bill(f.id);return `<a class="card" href="#${b?'bill':'edit'}/${f.id}/${M}"><div class="row"><b>${esc(f.number)}</b>${b?chip(status(b)):'Create bill'}</div>${b?line('Due',inr(due(b))):''}</a>`}).join(''),
+edit(id,m){const f=S.flats[id-1],s=S.settings,old=S.bills.filter(b=>b.flat==id&&b.month<m).sort((a,b)=>a.month<b.month?1:-1)[0],
+ b=bill(id,m)||{tenant:f.tenant,rent:f.rent,prev:old?.cur??0,cur:old?.cur??0,rate:s.rate,fixed:'',water:s.water,maint:s.maint,parking:0,other:0,discount:0,advance:0,billDate:today(),dueDate:m+'-'+String(Math.min(28,Math.max(1,f.due||s.due))).padStart(2,'0')};
+ return `<h1>${esc(f.number)}, ${mname(m)}</h1><form data-f="bill" data-id="${id}" data-m="${m}">${field('Tenant','tenant',b.tenant)}${field('Monthly rent','rent',b.rent,'number')}${field('Previous meter reading','prev',b.prev,'number')}${field('Current meter reading','cur',b.cur,'number')}${field('Rate per unit','rate',b.rate,'number')}${field('Fixed electricity amount (leave blank to use meter)','fixed',b.fixed,'number')}${field('Water','water',b.water,'number')}${field('Maintenance','maint',b.maint,'number')}${field('Parking','parking',b.parking,'number')}${field('Other charges','other',b.other,'number')}${field('Discount','discount',b.discount,'number')}${field('Amount already paid (not recorded below)','advance',b.advance,'number')}${field('Bill date','billDate',b.billDate,'date')}${field('Due date','dueDate',b.dueDate,'date')}<div class="card" id="preview"></div><button class="p">Generate bill</button></form>`},
+bill(id,m){const b=bill(id,m);if(!b)return 'Bill not found';const o=b.owner;return `<div class="card"><h1>${esc(o.property)||'Rent bill'}</h1><div class="m">${esc(o.address)}<br>Owner: ${esc(o.owner)} ${esc(o.phone)} ${esc(o.email)}</div><hr>${line('Flat',esc(b.number))}${line('Tenant',esc(b.tenant))}${line('Billing month',mname(m))}${line('Bill date',esc(b.billDate))}${line('Due date',esc(b.dueDate))}<hr>${line('Rent',inr(b.rent))}${line('Electricity'+(b.fixed===''?` (${b.cur}−${b.prev} = ${b.cur-b.prev} units × ${inr(b.rate)})`:' (fixed)'),inr(b.elec))}${line('Water',inr(b.water))}${line('Maintenance',inr(b.maint))}${line('Parking',inr(b.parking))}${line('Other',inr(b.other))}${line('Discount','−'+inr(b.discount))}<hr>${line('<b>Total</b>','<b>'+inr(total(b))+'</b>')}${line('Paid',inr(paid(b)))}${line('<b>Amount due</b>','<b>'+inr(due(b))+'</b>')}${line('Status',chip(status(b)))}</div>
+<div class="np"><button class="p" data-a="print">Print / Save as PDF</button><button class="p" data-a="share">Share bill text</button><a class="btn p" href="#edit/${id}/${m}">Edit this bill</a>
+${due(b)?`<h1>Record payment</h1><form data-f="pay" data-id="${id}" data-m="${m}">${field('Amount paid','amount',due(b),'number')}${field('Payment date','date',today(),'date')}${select('Method','method','UPI',['UPI','Cash','Bank Transfer','Other'])}${field('Transaction ID','tx','')}${field('Notes','notes','')}<button class="p">Save payment</button></form><button class="p" data-a="full">Mark as paid (today)</button><label>Method for “Mark as paid”<select id="fm"><option>UPI<option>Cash<option>Bank Transfer<option>Other</select></label>`:''}
+${b.payments.map((p,i)=>`<div class="card">${line(esc(p.date)+', '+esc(p.method),inr(p.amount))}<div class="m">${esc(p.tx)} ${esc(p.notes)}</div><button data-a="del" data-i="${i}">Delete payment</button></div>`).join('')}</div>`},
+payments:()=>'<h1>Payments</h1><p class="m">To record one, open a bill.</p>'+(S.bills.flatMap(b=>b.payments.map(p=>({...p,b}))).sort((a,b)=>b.date.localeCompare(a.date)).map(p=>`<a class="card" href="#bill/${p.b.flat}/${p.b.month}">${line(esc(p.b.number)+', '+esc(p.b.tenant),inr(p.amount))}<div class="m">${esc(p.date)}, ${esc(p.method)}, for ${mname(p.b.month)}</div></a>`).join('')||'No payments yet.')+'<h1>Unpaid bills</h1>'+S.bills.filter(due).map(b=>`<a class="card" href="#bill/${b.flat}/${b.month}">${line(esc(b.number)+', '+mname(b.month),inr(due(b)))}${chip(status(b))}</a>`).join(''),
+more:()=>'<h1>More</h1><a class="card" href="#reports">Reports</a><a class="card" href="#settings">Settings and backup</a>',
+reports(){const ms=[...new Set([...S.bills.map(b=>b.month),M])].sort().slice(-12),sum=(m,f)=>S.bills.filter(b=>b.month==m).reduce((s,b)=>s+f(b),0),max=Math.max(1,...ms.map(m=>sum(m,total)));
+ return `<h1>Reports</h1>${month()}<div class="card">${line('Expected rent',inr(sum(M,b=>b.rent)))}${line('Total billed',inr(sum(M,total)))}${line('Collected',inr(sum(M,b=>Math.min(paid(b),total(b)))))}${line('Pending this month',inr(sum(M,due)))}${line('Outstanding, all months',inr(S.bills.reduce((s,b)=>s+due(b),0)))}</div><div class="card"><b>Collected by month</b>${ms.map(m=>{const c=sum(m,b=>Math.min(paid(b),total(b)));return line(mname(m),inr(c))+`<div class="bar" style="width:${c/max*100}%"></div>`}).join('')}</div><div class="card"><b>Income by flat, ${mname(M)}</b>${S.flats.map(f=>{const b=bill(f.id);return line(esc(f.number),inr(b?Math.min(paid(b),total(b)):0))}).join('')}</div>`},
+settings(){const s=S.settings;return `<h1>Settings</h1><form data-f="settings">${[['owner','Owner name'],['property','Property name'],['address','Property address'],['phone','Phone'],['email','Email']].map(([k,l])=>field(l,k,s[k])).join('')}${[['rate','Electricity rate per unit'],['water','Water charge'],['maint','Maintenance charge'],['due','Due day (1–28)']].map(([k,l])=>field(l,k,s[k],'number')).join('')}<button class="p">Save settings</button></form><button class="p" data-a="dark">Toggle dark mode</button><h1>Backup</h1><p class="m">Data stays only on this phone. Export often and keep a copy in Drive. The file contains tenant details.</p><button class="p" data-a="export">Export backup</button><label>Import backup (replaces all data)<input type="file" id="imp" accept=".json,application/json"></label>`}
+};
+const nav=[['home','Home','M3 11l9-8 9 8v10H3z'],['flats','Flats','M5 21V3h14v18zM9 7h2m2 0h2M9 12h2m2 0h2'],['bills','Bills','M6 2h12v20l-3-2-3 2-3-2-3 2zM9 8h6m-6 5h6'],['payments','Payments','M3 5h18v14H3zM3 10h18'],['more','More','M4 6h16M4 12h16M4 18h16']];
+function render(){const [p,a,b]=(location.hash.slice(1)||'home').split('/');$('#v').innerHTML=(pages[p]||pages.home)(a&&+a,b);
+ $('#n').innerHTML=nav.map(([k,l,d])=>`<a href="#${k}" class="${k==p?'on':''}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg>${l}</a>`).join('');preview()}
+function read(form){const d=Object.fromEntries(new FormData(form));for(const k of ['rent','prev','cur','rate','water','maint','parking','other','discount','advance','deposit','due'])if(k in d)d[k]=num(d[k]);
+ if(form.dataset.f=='bill')d.elec=d.fixed!==''?num(d.fixed):Math.round(Math.max(0,d.cur-d.prev)*d.rate*100)/100;return d}
+function preview(){const f=$('[data-f=bill]');if(!f)return;const d=read(f),p={...d,payments:bill(+f.dataset.id,f.dataset.m)?.payments||[]};
+ $('#preview').innerHTML=(d.fixed===''?line('Units',Math.max(0,d.cur-d.prev)):'')+line('Electricity',inr(d.elec))+line('Total',inr(total(p)))+line('Paid',inr(paid(p)))+line('<b>Amount due</b>','<b>'+inr(due(p))+'</b>')}
+onhashchange=()=>{render();scrollTo(0,0)};
+document.addEventListener('input',e=>{if(e.target.id=='q'){Q=e.target.value;$('#cards').innerHTML=cards()}else preview()});
+document.addEventListener('change',async e=>{const t=e.target;if(t.id=='month'&&t.value){M=t.value;render()}if(t.id=='f'){F=t.value;render()}
+ if(t.id=='imp'&&t.files[0])try{const d=JSON.parse(await t.files[0].text());
+  const ok=d.settings&&d.flats?.length==9&&Array.isArray(d.bills)&&d.bills.every(b=>/^\d{4}-\d\d$/.test(b.month)&&b.flat>=1&&b.flat<=9&&Array.isArray(b.payments)&&b.payments.every(p=>typeof p.amount=='number')&&['rent','elec','water','maint','parking','other','discount','advance','prev','cur','rate'].every(k=>typeof b[k]=='number'));
+  if(!ok)throw 0;if(confirm('Replace all current data with this backup?')){S=d;await save();location.hash='home'}}catch{alert('That file is not a valid backup.')}});
+document.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,{f:type,id,m}=form.dataset,d=read(form);
+ if(type=='settings'){Object.assign(S.settings,d)}
+ if(type=='flat'){Object.assign(S.flats[id-1],d)}
+ if(type=='bill'){if(d.fixed===''&&d.cur<d.prev)return alert('Current reading is lower than previous. Fix it or enter a fixed amount.');
+  const old=bill(+id,m),f=S.flats[id-1];if(old)Object.assign(old,d);else S.bills.push({...d,flat:+id,month:m,number:f.number,phone:f.phone,owner:{...S.settings},payments:[]})}
+ if(type=='pay'){const b=bill(+id,m),amount=num(d.amount);if(!amount||amount>due(b))return alert('Enter an amount from 1 up to '+inr(due(b)));b.payments.push({...d,amount})}
+ await save();if(type=='bill')location.hash=`bill/${id}/${m}`;else if(type=='flat')location.hash='flats';else{render();if(type=='settings')alert('Settings saved')}});
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,[,id,m]=location.hash.slice(1).split('/'),b=bill(+id,m);
+ if(a=='print')print();
+ if(a=='share'){const text=`${b.number}, ${mname(m)}\n${b.tenant}\nTotal ${inr(total(b))}\nPaid ${inr(paid(b))}\nDue ${inr(due(b))} by ${b.dueDate}`;navigator.share?navigator.share({text}).catch(()=>{}):navigator.clipboard.writeText(text).then(()=>alert('Copied'))}
+ if(a=='full'&&confirm('Record '+inr(due(b))+' as received today?')){b.payments.push({amount:due(b),date:today(),method:$('#fm').value,tx:'',notes:''});await save();render()}
+ if(a=='del'&&confirm('Delete this payment?')){b.payments.splice(+t.dataset.i,1);await save();render()}
+ if(a=='dark')localStorage.dark=document.documentElement.classList.toggle('dark')?'1':'';
+ if(a=='export'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));l.download='rent-backup-'+today()+'.json';l.click()}});
+(async()=>{if(localStorage.dark)document.documentElement.classList.add('dark');
+ const o=indexedDB.open('rent',1);o.onupgradeneeded=()=>o.result.createObjectStore('k');db=await req(o);
+ S=await req(db.transaction('k').objectStore('k').get('s'))||fresh();render();navigator.storage?.persist?.();
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')})();
+</script></body></html>
